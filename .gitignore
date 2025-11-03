@@ -10,15 +10,12 @@ archive/
 Thumbs.db
 *.log
 
-# By default ignore all JS tools? No, keep tools tracked
-# Ignore everything else at repo root except listed files
+# Ignore everything else at repo root except listed files and tools
 /*
 !/.gitignore
 !/README.md
 !/mcp_client.hta
 !/mcp_server.hta
 !/mcp_config.json
-!/tools/
-
-# Inside tools, track all js
-/tools/*
+!/tools
+!/tools/**
