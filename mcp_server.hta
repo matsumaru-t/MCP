@@ -35,6 +35,13 @@
       width: 420px;
     }
   </style>
+  
+  <!-- 外部ツール登録スクリプト -->
+  <script language="JScript" src="tools/register.js"></script>
+  <script language="JScript" src="tools/echo.js"></script>
+  <script language="JScript" src="tools/sum.js"></script>
+  <script language="JScript" src="tools/time.js"></script>
+  <script language="JScript" src="tools/excel_read.js"></script>
 
   <script language="JScript">
     // グローバル変数
@@ -44,16 +51,8 @@
     var pollInterval = 1000;
     var encoding = "utf-8";
 
-    // ツール一覧
-    var methods = {
-      echo: function (params) { return params; },
-      sum: function (params) {
-        var a = params && params[0] ? Number(params[0]) : 0;
-        var b = params && params[1] ? Number(params[1]) : 0;
-        return a + b;
-      },
-      time: function () { return new Date().toString(); }
-    };
+    // ツール一覧（外部ファイルで登録済み）
+    var methods = window.methods;
 
     // ユーティリティ関数
     function log(s) {
@@ -168,8 +167,13 @@
         try {
           result = fn(msg.params);
         } catch (invokeErr) {
-          // 実装内部の例外は Internal error として返す
-          throw { code: -32603, message: "Internal error" };
+          // メソッド側が仕様準拠のエラーを投げた場合はそのまま伝播
+          if (invokeErr && typeof invokeErr.code === "number") {
+            throw invokeErr;
+          }
+          // それ以外は Internal error として原文メッセージを含める
+          var msgText = (invokeErr && invokeErr.message) ? invokeErr.message : String(invokeErr);
+          throw { code: -32603, message: "Internal error: " + msgText };
         }
 
         // 4) 通常応答（通知の場合は null を返しレスポンス不要）

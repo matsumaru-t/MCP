@@ -1,0 +1,24 @@
+# Ignore everything except core HTA and config/docs and tools
+# Generated or runtime folders
+incoming/
+outgoing/
+processed/
+archive/
+
+# OS/editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+
+# By default ignore all JS tools? No, keep tools tracked
+# Ignore everything else at repo root except listed files
+/*
+!/.gitignore
+!/README.md
+!/mcp_client.hta
+!/mcp_server.hta
+!/mcp_config.json
+!/tools/
+
+# Inside tools, track all js
+/tools/*
