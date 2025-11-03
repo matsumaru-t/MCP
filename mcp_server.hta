@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <title>MCP HTA - File-share Server</title>
+  <HTA:APPLICATION ID="app" APPLICATIONNAME="MCP HTA FS Server" BORDER="thin" WINDOWSTATE="normal" />
+  <style>
+    body {
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      margin: 12px;
+    }
+
+    .box {
+      border: 1px solid #ccc;
+      padding: 8px;
+      margin: 8px 0;
+    }
+
+    #log {
+      height: 320px;
+      overflow: auto;
+      background: #000;
+      color: #0f0;
+      padding: 8px;
+      white-space: pre-wrap;
+    }
+
+    button {
+      margin-right: 6px;
+    }
+
+    input[type="text"] {
+      width: 420px;
+    }
+  </style>
+
+  <script language="JScript">
+    // グローバル変数
+    var fso = new ActiveXObject("Scripting.FileSystemObject");
+    var root = fso.GetAbsolutePathName(".");
+    var polling = false;
+    var pollInterval = 1000;
+    var encoding = "utf-8";
+
+    // ツール一覧
+    var methods = {
+      echo: function (params) { return params; },
+      sum: function (params) {
+        var a = params && params[0] ? Number(params[0]) : 0;
+        var b = params && params[1] ? Number(params[1]) : 0;
+        return a + b;
+      },
+      time: function () { return new Date().toString(); }
+    };
+
+    // ユーティリティ関数
+    function log(s) {
+      var el = document.getElementById("log");
+      el.innerText = el.innerText + "\r\n" + new Date().toLocaleString() + " - " + s;
+      el.scrollTop = el.scrollHeight;
+    }
+    function ensureDir(path) {
+      if (!path) return;
+      if (!fso.FolderExists(path)) {
+        try { fso.CreateFolder(path); log("Created folder: " + path); }
+        catch (e) { log("Could not create " + path + ": " + e.message); }
+      }
+      return path;
+    }
+    function readFile(path, charset) {
+      if (charset === undefined) charset = "_autodetect_all";
+      var stm = new ActiveXObject("ADODB.Stream");
+      stm.Type = 2;
+      stm.Charset = charset;
+      stm.Open();
+      stm.LoadFromFile(path);
+      var content = stm.ReadText(-1);
+      stm.Close();
+      return content;
+    }
+
+    function writeFile(path, content, charset) {
+      if (charset === undefined) charset = "_autodetect_all";
+      var stm = new ActiveXObject("ADODB.Stream");
+      stm.Type = 2;
+      stm.Charset = charset;
+      stm.Open();
+      stm.WriteText(content);
+      stm.SaveToFile(path, 2);
+      stm.Close();
+    }
+
+    // ヘルパー関数
+    function incomingDir() { return ensureDir(fso.buildPath(root, "incoming")); }
+    function outgoingDir() { return ensureDir(fso.buildPath(root, "outgoing")); }
+    function processedDir() { return ensureDir(fso.buildPath(root, "processed")); }
+
+    function loadConfig() {
+      var configPath = fso.buildPath(root, "mcp_config.json");
+      try {
+        var txt = readFile(configPath, encoding);
+        var config = JSON.parse(txt);
+
+        root = config.sharedPath ? config.sharedPath : root;
+        pollInterval = config.pollInterval ? config.pollInterval : pollInterval;
+        encoding = config.encoding ? config.encoding : encoding;
+
+        log("Config loaded: sharedPath=" + root + ", pollInterval=" + pollInterval, ", encoding=" + encoding);
+      } catch (e) {
+        log("Could not load config, using defaults: " + e.message);
+      }
+    }
+
+    function processMessageFile(file) {
+      log("Processing file: " + file.Name);
+      var content = readFile(file.Path, encoding);
+      var resp = handleJsonRpc(content);
+      if (resp !== null) writeResponse(file, resp);
+      else log("No response (notification)");
+
+      moveToProcessed(file);
+    }
+
+    function handleJsonRpc(content) {
+      // JSON-RPC 2.0 に準拠したエラーマッピング
+      // -32700 Parse error: JSON が不正
+      // -32600 Invalid Request: JSON-RPC リクエストオブジェクトとして不正
+      // -32601 Method not found
+      // -32602 Invalid params
+      // -32603 Internal error
+      var resp = null;
+      var msg = null;
+      try {
+        // 1) パース段階
+        try {
+          msg = JSON.parse(content);
+        } catch (e) {
+          throw { code: -32700, message: "Parse error" };
+        }
+
+        // 2) リクエスト基本検証
+        if (typeof msg !== "object" || msg === null || (msg.constructor && msg.constructor !== Object)) {
+          throw { code: -32600, message: "Invalid Request" };
+        }
+
+        var id = (typeof msg.id !== "undefined") ? msg.id : null;
+        if (msg.jsonrpc !== "2.0") {
+          throw { code: -32600, message: 'Invalid Request: jsonrpc must be "2.0"' };
+        }
+        if (typeof msg.method !== "string" || msg.method === "") {
+          throw { code: -32600, message: "Invalid Request: method is required" };
+        }
+
+        // params は object または array（未指定は可）
+        if (typeof msg.params !== "undefined" && typeof msg.params !== "object") {
+          throw { code: -32602, message: "Invalid params" };
+        }
+
+        // 3) メソッド呼び出し
+        var fn = methods[msg.method];
+        if (!fn) {
+          throw { code: -32601, message: "Method not found" };
+        }
+
+        var result;
+        try {
+          result = fn(msg.params);
+        } catch (invokeErr) {
+          // 実装内部の例外は Internal error として返す
+          throw { code: -32603, message: "Internal error" };
+        }
+
+        // 4) 通常応答（通知の場合は null を返しレスポンス不要）
+        if (id !== null && typeof id !== "undefined") {
+          resp = { jsonrpc: "2.0", id: id, result: result };
+        } else {
+          resp = null; // Notification — no response
+        }
+      } catch (err) {
+        // エラー応答。id は可能なら要求の id、そうでなければ null（Parse error 等）
+        var idForErr = (msg && typeof msg.id !== "undefined") ? msg.id : null;
+        resp = {
+          jsonrpc: "2.0",
+          id: idForErr,
+          error: {
+            code: (err && typeof err.code === "number") ? err.code : -32603,
+            message: (err && err.message) ? err.message : "Internal error"
+          }
+        };
+      }
+      return resp;
+    }
+
+    function writeResponse(requestFile, response) {
+      var base = fso.GetBaseName(requestFile.Name);
+      var tmpFileName = base + ".tmp";
+
+      var tmpFilePath = fso.buildPath(outgoingDir(), tmpFileName);
+      writeFile(tmpFilePath, JSON.stringify(response), encoding);
+
+      var finalFileName = base + ".response.json";
+      var finalFilePath = fso.buildPath(outgoingDir(), finalFileName);
+      fso.MoveFile(tmpFilePath, finalFilePath);
+
+      log("Wrote response: " + finalFileName);
+    }
+
+    function moveToProcessed(file) {
+      var fileName = file.Name;
+      var destPath = fso.buildPath(processedDir(), fileName);
+      fso.MoveFile(file.Path, destPath);
+      log("Moved to processed: " + fileName);
+    }
+
+    function pollLoop() {
+      if (!polling) return;
+      var folder = fso.GetFolder(incomingDir());
+      var files = new Enumerator(folder.Files);
+      for (; !files.atEnd(); files.moveNext()) {
+        var file = files.item();
+        processMessageFile(file);
+      }
+      window.setTimeout(pollLoop, pollInterval);
+    }
+
+    window.onload = function () {
+      loadConfig();
+      polling = true;
+      pollLoop();
+    };
+
+  </script>
+</head>
+
+<body>
+  <h3>MCP HTA — File-share Server</h3>
+  <div class="box">
+    <div style="margin-top:6px">
+      <button onclick="onStart();">Start</button>
+      <button onclick="onStop();">Stop</button>
+    </div>
+  </div>
+  <div class="box">
+    <div id="log"></div>
+  </div>
+</body>
+
+</html>

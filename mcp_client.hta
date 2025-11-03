@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <title>MCP HTA - File-share Client</title>
+  <HTA:APPLICATION ID="app" APPLICATIONNAME="MCP HTA FS Client" BORDER="thin" WINDOWSTATE="normal" />
+  <style>
+    body {
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      margin: 12px;
+    }
+
+    .box {
+      border: 1px solid #ccc;
+      padding: 8px;
+      margin: 8px 0;
+    }
+
+    #log {
+      height: 320px;
+      overflow: auto;
+      background: #fff;
+      color: #333;
+      padding: 8px;
+      white-space: pre-wrap;
+    }
+
+    button {
+      margin-right: 6px;
+    }
+
+    input[type="text"] {
+      width: 420px;
+    }
+
+    textarea {
+      width: 420px;
+      height: 100px;
+      font-family: Consolas, Monaco, monospace;
+    }
+  </style>
+
+  <script language="JScript">
+    // グローバル変数
+    var fso = new ActiveXObject("Scripting.FileSystemObject");
+    var root = fso.GetAbsolutePathName(".");
+    var polling = false;
+    var pollInterval = 1000;
+    var encoding = "utf-8";
+    var currentRequestId = null;
+
+    // ユーティリティ関数
+    function log(s) {
+      var el = document.getElementById("log");
+      el.innerText = el.innerText + "\r\n" + new Date().toLocaleString() + " - " + s;
+      el.scrollTop = el.scrollHeight;
+    }
+    function ensureDir(path) {
+      if (!path) return;
+      if (!fso.FolderExists(path)) {
+        try { fso.CreateFolder(path); log("Created folder: " + path); }
+        catch (e) { log("Could not create " + path + ": " + e.message); }
+      }
+      return path;
+    }
+    function readFile(path, charset) {
+      if (charset === undefined) charset = "_autodetect_all";
+      var stm = new ActiveXObject("ADODB.Stream");
+      stm.Type = 2;
+      stm.Charset = charset;
+      stm.Open();
+      stm.LoadFromFile(path);
+      var content = stm.ReadText(-1);
+      stm.Close();
+      return content;
+    }
+
+    function writeFile(path, content, charset) {
+      if (charset === undefined) charset = "_autodetect_all";
+      var stm = new ActiveXObject("ADODB.Stream");
+      stm.Type = 2;
+      stm.Charset = charset;
+      stm.Open();
+      stm.WriteText(content);
+      stm.SaveToFile(path, 2);
+      stm.Close();
+    }
+
+    // ヘルパー関数
+    function incomingDir() { return ensureDir(fso.buildPath(root, "incoming")); }
+    function outgoingDir() { return ensureDir(fso.buildPath(root, "outgoing")); }
+    function processedDir() { return ensureDir(fso.buildPath(root, "processed")); }
+
+    function loadConfig() {
+      var configPath = fso.buildPath(root, "mcp_config.json");
+      try {
+        var txt = readFile(configPath, encoding);
+        var config = JSON.parse(txt);
+
+        root = config.sharedPath ? config.sharedPath : root;
+        pollInterval = config.pollInterval ? config.pollInterval : pollInterval;
+        encoding = config.encoding ? config.encoding : encoding;
+
+        log("Config loaded: sharedPath=" + root + ", pollInterval=" + pollInterval + ", encoding=" + encoding);
+      } catch (e) {
+        log("Could not load config, using defaults: " + e.message);
+      }
+    }
+
+    // クライアント用: outgoing をポーリングして当該リクエストのレスポンスを待つ
+    function pollingLoop(id) {
+      if (!polling || !id) return;
+      try {
+        var outFolder = fso.GetFolder(outgoingDir());
+        var files = new Enumerator(outFolder.Files);
+        for (; !files.atEnd(); files.moveNext()) {
+          var file = files.item();
+          var name = String(file.Name || "");
+          if (name.indexOf(id) === 0 && /\.response\.json$/i.test(name)) {
+            // 対象レスポンス発見
+            var content = readFile(file.Path, encoding);
+            try {
+              var json = JSON.parse(content);
+              log("Response received for " + id + ": " + JSON.stringify(json));
+            } catch (e) {
+              log("Response received (parse failed) for " + id + ": " + content);
+            }
+            try { fso.DeleteFile(file.Path); } catch (delErr) { }
+            polling = false;
+            currentRequestId = null;
+            return;
+          }
+        }
+      } catch (e) {
+        log("Polling error: " + e.message);
+      }
+      window.setTimeout(function () { pollingLoop(id); }, pollInterval);
+    }
+    function onSendRequest() {
+      var method = document.getElementById("methodInput").value;
+      var paramsText = document.getElementById("paramsInput").value;
+
+      method = method ? String(method).trim() : "";
+      paramsText = paramsText ? String(paramsText).trim() : "";
+
+      if (!method) { log("method を入力してください"); return; }
+
+      var id = "c_" + new Date().getTime() + "_" + Math.floor(Math.random() * 10000);
+      var req = { jsonrpc: "2.0", id: id, method: method };
+
+      if (paramsText) {
+        try {
+          var parsed = JSON.parse(paramsText);
+          if (typeof parsed !== "object" || parsed === null) {
+            log("params は JSON の object または array で入力してください");
+            return;
+          }
+          req.params = parsed;
+        } catch (e) {
+          log("params の JSON パースに失敗しました: " + e.message);
+          return;
+        }
+      }
+
+      var msg = JSON.stringify(req);
+      var fileName = id + ".msg";
+      var path = fso.buildPath(incomingDir(), fileName);
+      // 破損防止のため一時ファイルから移動
+      try {
+        writeFile(path + ".tmp", msg, encoding);
+        fso.MoveFile(path + ".tmp", path);
+      } catch (e) {
+        log("送信失敗: " + e.message);
+        return;
+      }
+      log("Sent JSON-RPC request: " + id + " method=" + method + " — waiting for response...");
+      currentRequestId = id;
+      polling = true;
+      pollingLoop(id);
+    }
+
+    window.onload = function () {
+      loadConfig();
+    };
+
+  </script>
+</head>
+
+<body>
+  <h3>MCP HTA — File-share Client</h3>
+  <div class="box">
+    <div style="margin-bottom:6px">
+      <label>method:</label>
+      <input type="text" id="methodInput" placeholder="例: echo / sum / time" />
+    </div>
+    <div style="margin-bottom:6px">
+      <label>params (JSON: object or array):</label>
+      <textarea id="paramsInput" placeholder='例: {"a":1} または [1,2]'></textarea>
+    </div>
+    <div>
+      <button onclick="onSendRequest();">Send</button>
+    </div>
+  </div>
+  <div class="box">
+    <div id="log"></div>
+  </div>
+</body>
+
+</html>

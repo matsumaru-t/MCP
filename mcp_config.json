@@ -1,0 +1,5 @@
+{
+    "sharedPath": ".",
+    "pollInterval": 1000,
+    "encoding": "utf-8"
+}

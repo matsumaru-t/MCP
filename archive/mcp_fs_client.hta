@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <title>MCP HTA - File-share Client</title>
+    <HTA:APPLICATION
+      ID="app"
+      APPLICATIONNAME="MCP HTA FS Client"
+      BORDER="thin"
+      WINDOWSTATE="normal"
+    />
+    <style>
+      body {
+        font-family: Segoe UI, Meiryo, Arial;
+        margin: 8px;
+      }
+
+      .box {
+        border: 1px solid #ccc;
+        padding: 6px;
+        margin: 6px 0;
+        background: #fff;
+      }
+
+      #log {
+        height: 520px;
+        overflow: auto;
+        background: #f3f3f3;
+        padding: 8px;
+        font-family: Consolas, monospace;
+      }
+
+      input[type="text"] {
+        width: 700px;
+      }
+    </style>
+    <script language="JScript">
+  var fso = new ActiveXObject("Scripting.FileSystemObject");
+  var polling = false;
+  var pollInterval = 1000;
+  var sharedRoot = null;
+
+      // Read text file as SJIS (fallbacks included)
+      function readAllTextSJIS(path) {
+        try {
+          var stm = new ActiveXObject('ADODB.Stream');
+          stm.Type = 2; // text
+          stm.Charset = 'shift_jis';
+          stm.Open();
+          stm.LoadFromFile(path);
+          var s = stm.ReadText(-1);
+          stm.Close();
+          return s;
+        } catch (e) {
+          try {
+            var stm2 = new ActiveXObject('ADODB.Stream');
+            stm2.Type = 2;
+            stm2.Charset = 'x-sjis';
+            stm2.Open();
+            stm2.LoadFromFile(path);
+            var s2 = stm2.ReadText(-1);
+            stm2.Close();
+            return s2;
+          } catch (ex) {
+            try { var ts = fso.OpenTextFile(path, 1, false, 0); var s3 = ts.ReadAll(); ts.Close(); return s3; } catch (ex2) { throw e; }
+          }
+        }
+      }
+
+      // Read config as UTF-8
+      function readAllTextSimple(path) {
+        try {
+          var stm = new ActiveXObject('ADODB.Stream');
+          stm.Type = 2; // text
+          stm.Charset = 'utf-8';
+          stm.Open();
+          stm.LoadFromFile(path);
+          var s = stm.ReadText(-1);
+          stm.Close();
+          return s;
+        } catch (e) {
+          try { var ts = fso.OpenTextFile(path, 1, false, -1); var s2 = ts.ReadAll(); ts.Close(); return s2; } catch (ex) { throw e; }
+        }
+      }
+
+      // Write text file as SJIS
+      function writeAllTextSJIS(path, content) {
+        try {
+          var stm = new ActiveXObject('ADODB.Stream');
+          stm.Type = 2; // text
+          stm.Charset = 'shift_jis';
+          stm.Open();
+          stm.WriteText(content);
+          stm.SaveToFile(path, 2); // adSaveCreateOverWrite
+          stm.Close();
+        } catch (e) {
+          try {
+            var stm2 = new ActiveXObject('ADODB.Stream');
+            stm2.Type = 2;
+            stm2.Charset = 'x-sjis';
+            stm2.Open();
+            stm2.WriteText(content);
+            stm2.SaveToFile(path, 2);
+            stm2.Close();
+          } catch (ex) {
+            var ts = fso.OpenTextFile(path, 2, true, 0); // system codepage
+            ts.Write(content);
+            ts.Close();
+          }
+        }
+      }
+      function parseJsonSafe(s) {
+        try {
+          return JSON.parse(s);
+        } catch (e) {
+          return null;
+        }
+      }
+      function bp(a, b) {
+        try {
+          return fso.BuildPath(a, b);
+        } catch (e) {
+          return null;
+        }
+      }
+      function ensureDir(path) {
+        if (!path) return;
+        try {
+          if (!fso.FolderExists(path)) fso.CreateFolder(path);
+        } catch (e) {
+          Log("ensureDir error: " + e.message);
+        }
+      }
+
+      function loadConfigClient() {
+        var cfg = { sharedPath: "", pollInterval: 1000 };
+        var htaDir = '';
+        try {
+          htaDir = fso.GetParentFolderName(document.location.pathname.replace(/\//g, ""));
+          var cfgPath = bp(htaDir, "mcp_config.json");
+          if (cfgPath && fso.FileExists(cfgPath)) {
+            var txt = readAllTextSimple(cfgPath);
+            var parsed = parseJsonSafe(txt);
+            if (parsed) {
+              if (typeof parsed.sharedPath !== "undefined") cfg.sharedPath = String(parsed.sharedPath || "");
+              if (typeof parsed.pollInterval !== "undefined") cfg.pollInterval = parseInt(parsed.pollInterval, 10) || cfg.pollInterval;
+            } else {
+              Log("mcp_config.json invalid");
+            }
+          } else {
+            Log("mcp_config.json not found — using defaults");
+          }
+        } catch (e) {
+          Log("loadConfigClient error: " + e.message);
+        }
+
+        // Resolve relative sharedPath (client): if path is relative, make it relative to HTA dir
+        try {
+          if (cfg.sharedPath) {
+            var sp = cfg.sharedPath;
+            var isAbs = /^[a-zA-Z]:\\/.test(sp) || sp.indexOf('\\\\') === 0;
+            if (!isAbs) {
+              if (sp === '.' || sp === './') sp = '';
+              cfg.sharedPath = bp(htaDir, sp);
+              Log('Resolved relative sharedPath to: ' + cfg.sharedPath);
+            } else {
+              Log('Using absolute sharedPath from config: ' + cfg.sharedPath);
+            }
+          }
+        } catch (e) {
+          Log('path resolve error: ' + e.message);
+        }
+
+        return cfg;
+      }
+
+      function Window_OnLoad() {
+        try {
+          window.resizeTo(800, 600);
+        } catch (e) {}
+        var cfg = loadConfigClient();
+        sharedRoot = cfg.sharedPath || null;
+        pollInterval = cfg.pollInterval || pollInterval;
+        Log(
+          "File-share MCP Client ready. Config loaded from mcp_config.json if present."
+        );
+      }
+
+      function send_OnClick() {
+        var root = sharedRoot;
+        if (!root) {
+          Log(
+            "Shared root is not configured (mcp_config.json missing or empty)"
+          );
+          return;
+        }
+        var msg = document.getElementById("message").value;
+        var fmt = document.getElementById("formatSelect").value; // 'json' or 'text'
+        if (!msg) {
+          Log("Enter message");
+          return;
+        }
+        // Build content according to format
+        var contentToWrite = msg;
+        if (fmt === 'json') {
+          var parsed = parseJsonSafe(msg);
+          if (!parsed) {
+            Log('Invalid JSON: please enter valid JSON when JSON format is selected');
+            return;
+          }
+          try {
+            contentToWrite = JSON.stringify(parsed); // compact
+          } catch (e) {
+            Log('JSON stringify failed: ' + e.message);
+            return;
+          }
+        }
+        var id =
+          "c_" + new Date().getTime() + "_" + Math.floor(Math.random() * 10000);
+        var inPath = fso.BuildPath(fso.BuildPath(root, "incoming"), id + ".msg");
+        // Ensure incoming/outgoing exist before writing
+        ensureDir(root);
+        ensureDir(fso.BuildPath(root, "incoming"));
+        ensureDir(fso.BuildPath(root, "outgoing"));
+        try {
+          // Write as Shift_JIS
+          writeAllTextSJIS(inPath + '.tmp', contentToWrite);
+          fso.MoveFile(inPath + ".tmp", inPath);
+          Log("Wrote message (SJIS): " + inPath + " [format=" + fmt + "]");
+        } catch (e) {
+          Log("Write error: " + e.message);
+          return;
+        }
+        // レスポンスを待つために outgoing をポーリング開始 (pollInterval from config)
+        polling = true;
+        PollResponse(root, id);
+      }
+
+      function PollResponse(root, id) {
+        if (!polling) return;
+        try {
+          var outFolder = fso.GetFolder(fso.BuildPath(root, "outgoing"));
+          var files = new Enumerator(outFolder.Files);
+          for (; !files.atEnd(); files.moveNext()) {
+            var file = files.item();
+            if (file.Name.indexOf(id) === 0 || file.Name.indexOf(id) !== -1) {
+              var content = readAllTextSJIS(file.Path);
+              Log("RESP: " + content);
+              // レスポンスファイルを削除または移動
+              try {
+                fso.DeleteFile(file.Path);
+              } catch (e) {}
+              polling = false;
+              return;
+            }
+          }
+        } catch (e) {
+          Log("Poll error: " + e.message);
+        }
+        window.setTimeout(function () {
+          PollResponse(root, id);
+        }, pollInterval);
+      }
+
+      function Log(s) {
+        var el = document.getElementById("log");
+        el.innerText =
+          el.innerText + "\r\n" + new Date().toLocaleString() + " - " + s;
+        el.scrollTop = el.scrollHeight;
+      }
+      try {
+        window.onload = Window_OnLoad;
+      } catch (e) {}
+    </script>
+  </head>
+
+  <body>
+    <h3>MCP HTA — File-share Client</h3>
+    <div class="box">
+      <div style="margin-top: 6px">
+        Poll interval and shared path are read from
+        <code>mcp_config.json</code> in the HTA folder.
+      </div>
+    </div>
+    <div class="box">
+      <div style="margin-bottom:6px">
+        <label for="formatSelect">Format: </label>
+        <select id="formatSelect">
+          <option value="json">JSON</option>
+          <option value="text">Text</option>
+        </select>
+      </div>
+      <textarea id="message" style="width: 700px; height: 100px" placeholder="Enter JSON or text"></textarea>
+      <div style="margin-top:6px">
+        <button onclick="send_OnClick();">Send</button>
+      </div>
+    </div>
+    <div class="box">
+      <div id="log"></div>
+    </div>
+  </body>
+</html>

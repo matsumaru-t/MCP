@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Win32 HTTP Test</title>
+    <HTA:APPLICATION ID="hta" APPLICATIONNAME="Win32 HTTP Test" />
+    <style>
+      body{ font-family:Segoe UI, Tahoma, sans-serif; margin:12px }
+      textarea{ width:100%; height:260px; }
+    </style>
+  </head>
+  <body>
+    <h3>Win32 / COM HTTP test</h3>
+    <div>
+      URL: <input id="url" type="text" style="width:70%" value="https://httpbin.org/get" />
+      <button onclick="doWinHttpGet();">GET (WinHTTP)</button>
+      <button onclick="doMsxmlGet();">GET (MSXML)</button>
+    </div>
+    <div style="margin-top:8px">
+      <button onclick="doWinHttpPost();">POST (WinHTTP)</button>
+    </div>
+    <div style="margin-top:8px">
+      <textarea id="log" readonly></textarea>
+    </div>
+
+    <script language="JScript">
+      function append(s){ var t = document.getElementById('log'); t.value += '\n' + new Date().toLocaleString() + ' - ' + s; t.scrollTop = t.scrollHeight; }
+
+      function doWinHttpGet(){
+        var u = document.getElementById('url').value;
+        append('WinHTTP GET -> ' + u);
+        try{
+          var req = new ActiveXObject('WinHttp.WinHttpRequest.5.1');
+          req.Open('GET', u, false);
+          req.Send();
+          append('Status: ' + req.Status + ' ' + req.StatusText);
+          append('Length: ' + req.ResponseText.length);
+          append(req.ResponseText.substr(0, 200));
+        }catch(e){ append('WinHTTP error: ' + e.message); }
+      }
+
+      function doMsxmlGet(){
+        var u = document.getElementById('url').value;
+        append('MSXML.XMLHTTP GET -> ' + u);
+        try{
+          var req = new ActiveXObject('MSXML2.XMLHTTP');
+          req.open('GET', u, false);
+          req.send();
+          append('Status: ' + req.status + ' ' + req.statusText);
+          append('Length: ' + req.responseText.length);
+          append(req.responseText.substr(0,200));
+        }catch(e){ append('MSXML error: ' + e.message); }
+      }
+
+      function doWinHttpPost(){
+        var u = document.getElementById('url').value;
+        append('WinHTTP POST -> ' + u);
+        try{
+          var req = new ActiveXObject('WinHttp.WinHttpRequest.5.1');
+          req.Open('POST', u, false);
+          req.SetRequestHeader('Content-Type','application/json');
+          var payload = JSON.stringify({ test: 'hta', time: new Date().toISOString() });
+          req.Send(payload);
+          append('Status: ' + req.Status + ' ' + req.StatusText);
+          append(req.ResponseText.substr(0,200));
+        }catch(e){ append('WinHTTP POST error: ' + e.message); }
+      }
+    </script>
+  </body>
+</html>
