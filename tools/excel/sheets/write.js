@@ -7,22 +7,6 @@ Example: {"path":"C:\\file.xlsx","sheet":"Sheet1","updates":[{"address":"B2","va
 Example: ["C:\\file.xlsx",1,[{"address":"A1","formula":"=SUM(B1:C1)"}],true]
 */
 function writeExcel(path, sheet, updates, save) {
-  function getRunningExcel() {
-    try { return GetObject("", "Excel.Application"); } catch (e) { return null; }
-  }
-  function findOpenWorkbook(xlApp, fullPath) {
-    var target = String(fullPath).toLowerCase();
-    try {
-      var cnt = xlApp.Workbooks.Count;
-      for (var i = 1; i <= cnt; i++) {
-        try {
-          var wb2 = xlApp.Workbooks.Item(i);
-          if (String(wb2.FullName).toLowerCase() === target) return wb2;
-        } catch (_e) {}
-      }
-    } catch (_eOuter) {}
-    return null;
-  }
   function applyStyle(cell, style) {
     if (!style) return;
 
@@ -58,15 +42,12 @@ function writeExcel(path, sheet, updates, save) {
   if (!fso.FileExists(path)) throw { code: -32602, message: "Invalid params: file not found: " + path };
 
   var xl = null, wb = null, ws = null, applied = [];
-  var createdExcel = false, openedWorkbookHere = false;
   try {
-    xl = getRunningExcel();
-    if (!xl) { xl = new ActiveXObject("Excel.Application"); createdExcel = true; }
+    xl = new ActiveXObject("Excel.Application");
     xl.Visible = false;
     xl.DisplayAlerts = false;
 
-    wb = findOpenWorkbook(xl, path);
-    if (!wb) { wb = xl.Workbooks.Open(path); openedWorkbookHere = true; }
+    wb = xl.Workbooks.Open(path);
 
     if (typeof sheet === "number") ws = wb.Worksheets.Item(sheet);
     else if (typeof sheet === "string" && sheet !== "") ws = wb.Worksheets(sheet);
@@ -89,7 +70,7 @@ function writeExcel(path, sheet, updates, save) {
       applied.push({ address: addr });
     }
 
-  if (save) wb.Save();
+    if (save) wb.Save();
 
     return { sheet: ws.Name, updated: applied.length, cells: applied };
   } catch (ex) {
@@ -97,8 +78,8 @@ function writeExcel(path, sheet, updates, save) {
     if (!xl) throw { code: -32603, message: "Excel COM is not available: " + msg };
     throw { code: -32603, message: "Excel write error: " + msg };
   } finally {
-    try { if (openedWorkbookHere && wb) wb.Close(true); } catch (_e1) {}
-    try { if (createdExcel && xl) xl.Quit(); } catch (_e2) {}
+    try { if (wb) wb.Close(true); } catch (_e1) {}
+    try { if (xl) xl.Quit(); } catch (_e2) {}
     xl = null; wb = null; ws = null;
   }
 }

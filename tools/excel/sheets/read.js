@@ -7,12 +7,6 @@ Example: {"path":"C:\\file.xlsx","sheet":"Sheet1","range":"A1:C3"}
 Example: ["C:\\file.xlsx","Sheet1","A1:C3",true,true,true]
 */
 function readExcel(path, sheet, range, formulas, styles, omitNulls) {
-  function getRunningExcel() { try { return GetObject("", "Excel.Application"); } catch(e){ return null; } }
-  function findOpenWorkbook(xlApp, fullPath) {
-    var target = String(fullPath).toLowerCase();
-    try { var cnt = xlApp.Workbooks.Count; for (var i=1;i<=cnt;i++){ try { var wb2 = xlApp.Workbooks.Item(i); if (String(wb2.FullName).toLowerCase()===target) return wb2; } catch(_e){} } } catch(_eOuter){}
-    return null;
-  }
   function stripDollar(addr) { return String(addr).replace(/\$/g, ""); }
   function colLetter(n) {
     var s = "";
@@ -32,15 +26,12 @@ function readExcel(path, sheet, range, formulas, styles, omitNulls) {
   if (!fso.FileExists(path)) throw { code: -32602, message: "Invalid params: file not found: " + path };
 
   var xl = null, wb = null, ws = null, rng = null;
-  var createdExcel = false, openedWorkbookHere = false;
   try {
-    xl = getRunningExcel();
-    if (!xl) { xl = new ActiveXObject("Excel.Application"); createdExcel = true; }
+    xl = new ActiveXObject("Excel.Application");
     xl.Visible = false;
     xl.DisplayAlerts = false;
 
-    wb = findOpenWorkbook(xl, path);
-    if (!wb) { wb = xl.Workbooks.Open(path); openedWorkbookHere = true; }
+    wb = xl.Workbooks.Open(path);
 
     if (typeof sheet === "number") ws = wb.Worksheets.Item(sheet);
     else if (typeof sheet === "string" && sheet !== "") ws = wb.Worksheets(sheet);
@@ -114,8 +105,8 @@ function readExcel(path, sheet, range, formulas, styles, omitNulls) {
     if (!xl) throw { code: -32603, message: "Excel COM is not available: " + (ex && ex.message ? ex.message : String(ex)) };
     throw { code: -32603, message: "Excel read error: " + (ex && ex.message ? ex.message : String(ex)) };
   } finally {
-    try { if (openedWorkbookHere && wb) wb.Close(false); } catch (_e1) {}
-    try { if (createdExcel && xl) xl.Quit(); } catch (_e2) {}
+    try { if (wb) wb.Close(false); } catch (_e1) {}
+    try { if (xl) xl.Quit(); } catch (_e2) {}
     xl = null; wb = null; ws = null; rng = null;
   }
 }

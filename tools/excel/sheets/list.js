@@ -7,12 +7,6 @@ Example: {"path":"C:\\file.xlsx"}
 Example: ["C:\\file.xlsx"]
 */
 function listSheets(path) {
-  function getRunningExcel() { try { return GetObject("", "Excel.Application"); } catch(e){ return null; } }
-  function findOpenWorkbook(xlApp, fullPath) {
-    var target = String(fullPath).toLowerCase();
-    try { var cnt = xlApp.Workbooks.Count; for (var i=1;i<=cnt;i++){ try { var wb2 = xlApp.Workbooks.Item(i); if (String(wb2.FullName).toLowerCase()===target) return wb2; } catch(_e){} } } catch(_eOuter){}
-    return null;
-  }
   path = typeof path !== "undefined" && path !== null ? String(path) : null;
   if (!path)
     throw { code: -32602, message: "Invalid params: 'path' is required" };
@@ -22,23 +16,20 @@ function listSheets(path) {
     throw { code: -32602, message: "Invalid params: file not found: " + path };
 
   var xl = null,
-    wb = null,
-    createdExcel = false,
-    openedWorkbookHere = false;
+    wb = null;
   try {
-    xl = getRunningExcel();
-    if (!xl) {
-      try { xl = new ActiveXObject("Excel.Application"); createdExcel = true; } catch(e){
+    try {
+      xl = new ActiveXObject("Excel.Application");
+    } catch (e) {
       throw {
         code: -32603,
         message: "Excel COM is not available: " + e.message,
       };
-    }}
+    }
 
     xl.Visible = false;
     xl.DisplayAlerts = false;
-    wb = findOpenWorkbook(xl, path);
-    if (!wb) { wb = xl.Workbooks.Open(path); openedWorkbookHere = true; }
+    wb = xl.Workbooks.Open(path);
 
     var count = 0;
     try {
@@ -62,8 +53,12 @@ function listSheets(path) {
         (ex && ex.message ? ex.message : String(ex)),
     };
   } finally {
-    try { if (openedWorkbookHere && wb) wb.Close(false); } catch (eA) {}
-    try { if (createdExcel && xl) xl.Quit(); } catch (eB) {}
+    try {
+      if (wb) wb.Close(false);
+    } catch (eA) {}
+    try {
+      if (xl) xl.Quit();
+    } catch (eB) {}
     xl = null;
     wb = null;
   }
