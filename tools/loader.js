@@ -1,12 +1,24 @@
 // tools/loader.js - Auto-discover pure tool scripts and auto-register from header comments (no document.write)
 (function () {
+  function safeLog(msg) {
+    try {
+      if (!window.__toolLoadLogs) window.__toolLoadLogs = [];
+      window.__toolLoadLogs.push(String(msg));
+      if (typeof window.log === "function") {
+        // If server's log is already defined, also write immediately
+        try { window.log(String(msg)); } catch (e) {}
+      }
+    } catch (e) {}
+  }
   try {
     var fso = new ActiveXObject("Scripting.FileSystemObject");
     var htaDir = fso.GetAbsolutePathName(".");
     var toolsDir = fso.BuildPath(htaDir, "tools");
     if (!fso.FolderExists(toolsDir)) {
+      safeLog("tools folder not found: " + toolsDir);
       return;
     }
+    safeLog("Loading tools from: " + toolsDir);
 
     function collectJsFiles(dirPath, out) {
       var folder = fso.GetFolder(dirPath);
@@ -31,13 +43,11 @@
       }
     }
     function readAllText(path) {
-      var stm = new ActiveXObject("ADODB.Stream");
-      stm.Type = 2; // text
-      stm.Charset = "utf-8";
-      stm.Open();
-      stm.LoadFromFile(path);
-      var s = stm.ReadText(-1);
-      stm.Close();
+      // Read tool file using FSO (system default encoding)
+      var ForReading = 1, TristateUseDefault = -2;
+      var ts = fso.OpenTextFile(path, ForReading, false, TristateUseDefault);
+      var s = ts.ReadAll();
+      ts.Close();
       return s;
     }
     function evalGlobal(jsCode) {
@@ -128,44 +138,61 @@
     var all = [];
     collectJsFiles(toolsDir, all);
     all.sort();
+    safeLog("Discovered .js files: " + all.length);
 
+    var registered = 0;
     for (var i = 0; i < all.length; i++) {
-      var abs = all[i];
-      var text = readAllText(abs);
-      var meta = parseHeaderMeta(text);
-      var fnName = detectFunctionName(text);
-      var methodName = meta.name || fnName;
+      try {
+        var abs = all[i];
+        var text = readAllText(abs);
+        var meta = parseHeaderMeta(text);
+        var fnName = detectFunctionName(text);
+        var methodName = meta.name || fnName;
 
-      if (window.registerMethod && methodName && fnName) {
-        var paramNames = detectFunctionParamNames(text, fnName) || [];
-        // build a wrapper that maps JSON-RPC params (array/object) to function arguments by name/order
-        var wrapperBody = [
-          text,
-          "\nvar __args = [];",
-          "if (typeof params === 'undefined') { __args = []; }",
-          "else if (params instanceof Array) { __args = params; }",
-          "else if (params && typeof params==='object') { __args = [" +
-            (paramNames.length
-              ? paramNames
-                  .map(function (n) {
-                    return "params['" + n + "']";
-                  })
-                  .join(",")
-              : "") +
-            "]; }",
-          "else { __args = [params]; }",
-          "\nreturn " + fnName + ".apply(null, __args);",
-        ].join("");
-        var impl = new Function("params", wrapperBody);
-        window.registerMethod(methodName, impl, {
-          description: meta.description,
-          params: meta.params,
-          returns: meta.returns,
-          examples: meta.examples || null,
-        });
+        if (window.registerMethod && methodName && fnName) {
+          var paramNames = detectFunctionParamNames(text, fnName) || [];
+          // build a wrapper that maps JSON-RPC params (array/object) to function arguments by name/order
+          var wrapperBody = [
+            text,
+            "\nvar __args = [];",
+            "if (typeof params === 'undefined') { __args = []; }",
+            "else if (params instanceof Array) { __args = params; }",
+            "else if (params && typeof params==='object') { __args = [" +
+              (paramNames.length
+                ? paramNames
+                    .map(function (n) {
+                      return "params['" + n + "']";
+                    })
+                    .join(",")
+                : "") +
+              "]; }",
+            "else { __args = [params]; }",
+            "\nreturn " + fnName + ".apply(null, __args);",
+          ].join("");
+          var impl = new Function("params", wrapperBody);
+          window.registerMethod(methodName, impl, {
+            description: meta.description,
+            params: meta.params,
+            returns: meta.returns,
+            examples: meta.examples || null,
+          });
+          registered++;
+          safeLog("Registered: " + methodName + " (" + abs + ")");
+        } else {
+          safeLog("Skipped (no function or name): " + abs);
+        }
+      } catch (ePer) {
+        safeLog("Failed to load: " + all[i] + " — " + (ePer && ePer.message ? ePer.message : String(ePer)));
+        // continue with next file
       }
     }
+    safeLog("Tools registered: " + registered);
   } catch (e) {
-    // Fallback: do nothing; server will work without tools
+    // Fallback: do nothing; record the error
+    try {
+      var msg = e && e.message ? e.message : String(e);
+      if (!window.__toolLoadLogs) window.__toolLoadLogs = [];
+      window.__toolLoadLogs.push("Loader error: " + msg);
+    } catch (_) {}
   }
 })();

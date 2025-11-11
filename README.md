@@ -80,12 +80,12 @@ function readExcel(params){ /* ... */ }
 - excel/sheets/list — 指定ブックのワークシート名を配列で返す
 - excel/sheets/add — 新しいワークシートを追加（名前/位置の指定と保存フラグ）
 
-- fs/list — ディレクトリ一覧（ワイルドカード可）
-- fs/read — テキストファイル読み込み（encoding 指定可・既定 utf-8）
-- fs/write — テキストファイル書き込み（encoding 指定可・既定 utf-8）
-- fs/stat — ファイル/フォルダ情報（種別・サイズ・日時など）
-- fs/mkdir — フォルダ作成（再帰的に作成）
-- fs/delete — ファイル/フォルダ削除（フォルダは recursive=true 必須）
+- file/list — ディレクトリ一覧（ワイルドカード可）
+- file/read — テキストファイル読み込み（OS 既定コードページ）
+- file/write — テキストファイル書き込み（OS 既定コードページ、上書き）
+- file/stat — ファイル/フォルダ情報（種別・サイズ・日時など）
+- file/mkdir — フォルダ作成（再帰的に作成）
+- file/delete — ファイル/フォルダ削除（フォルダは recursive=true 必須）
 
 Excel 系は Windows + Excel COM が必要です（`Excel.Application`）。
 

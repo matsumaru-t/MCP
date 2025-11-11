@@ -1,5 +1,5 @@
 /*
-Tool: fs/list
+Tool: file/list
 Description: List directory entries with optional wildcard filter.
 Params: {path, pattern?, includeFiles?, includeFolders?} or [path, pattern?, includeFiles?, includeFolders?]
 Returns: {path, items:[{name, type, size?, dateModified?}]}
@@ -8,10 +8,18 @@ Example: ["C:\\share","*",true,false]
 */
 function listDir(path, pattern, includeFiles, includeFolders) {
   function wildcardToRegex(pat) {
-    var s = String(pat || "*");
-    s = s.replace(/[-/\\^$+?.()|[\]{}]/g, "\\$&");
-    s = s.replace(/\\\*/g, ".*").replace(/\\\?/g, ".");
-    return new RegExp("^" + s + "$", "i");
+    // シンプルな逐次変換で JScript の互換性問題を回避
+    var raw = String(pat || "*");
+    var esc = "";
+    var specials = "\\.[]{}()+-^$|";
+    for (var i = 0; i < raw.length; i++) {
+      var ch = raw.charAt(i);
+      if (ch === "*") { esc += ".*"; continue; }
+      if (ch === "?") { esc += "."; continue; }
+      if (specials.indexOf(ch) >= 0) { esc += "\\" + ch; continue; }
+      esc += ch;
+    }
+    return new RegExp("^" + esc + "$", "i");
   }
   var incFiles = typeof includeFiles === "undefined" ? true : !!includeFiles;
   var incFolders =
@@ -68,7 +76,7 @@ function listDir(path, pattern, includeFiles, includeFolders) {
     if (ex && typeof ex.code === "number") throw ex;
     throw {
       code: -32603,
-      message: "fs/list error: " + (ex && ex.message ? ex.message : String(ex)),
+      message: "file/list error: " + (ex && ex.message ? ex.message : String(ex)),
     };
   } finally {
     folder = null;

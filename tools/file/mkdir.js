@@ -1,5 +1,5 @@
 /*
-Tool: fs/mkdir
+Tool: file/mkdir
 Description: Create a folder (recursive, like mkdir -p).
 Params: {path} or [path]
 Returns: {path, created:true}
@@ -24,7 +24,7 @@ function makeDir(path) {
     throw {
       code: -32603,
       message:
-        "fs/mkdir error: " + (ex && ex.message ? ex.message : String(ex)),
+        "file/mkdir error: " + (ex && ex.message ? ex.message : String(ex)),
     };
   }
 }

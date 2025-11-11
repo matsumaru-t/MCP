@@ -1,5 +1,5 @@
 /*
-Tool: fs/stat
+Tool: file/stat
 Description: Get file or folder information.
 Params: {path} or [path]
 Returns: {type:"file", size, dateCreated, dateModified} | {type:"folder", dateCreated, dateModified, files, folders}

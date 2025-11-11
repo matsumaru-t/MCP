@@ -1,5 +1,5 @@
 /*
-Tool: fs/delete
+Tool: file/delete
 Description: Delete a file or folder (folder requires recursive=true).
 Params: {path, recursive?, force?} or [path, recursive?, force?]
 Returns: {path, deleted:true, type}
@@ -36,7 +36,7 @@ function deletePath(path, recursive, force) {
     throw {
       code: -32603,
       message:
-        "fs/delete error: " + (ex && ex.message ? ex.message : String(ex)),
+        "file/delete error: " + (ex && ex.message ? ex.message : String(ex)),
     };
   }
 }

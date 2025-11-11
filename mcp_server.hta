@@ -62,6 +62,21 @@
           el.innerText + "\r\n" + new Date().toLocaleString() + " - " + s;
         el.scrollTop = el.scrollHeight;
       }
+      function flushToolLoadLogs() {
+        try {
+          if (window.__toolLoadLogs && window.__toolLoadLogs.length) {
+            for (var i = 0; i < window.__toolLoadLogs.length; i++) {
+              log("[tools] " + window.__toolLoadLogs[i]);
+            }
+            // clear after flushing to avoid duplicate prints on reloads
+            window.__toolLoadLogs = [];
+          } else {
+            log("[tools] No loader logs available");
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
       function ensureDir(path) {
         if (!path) return;
         if (!fso.FolderExists(path)) {
@@ -75,26 +90,20 @@
         return path;
       }
       function readFile(path, charset) {
-        if (charset === undefined) charset = "_autodetect_all";
-        var stm = new ActiveXObject("ADODB.Stream");
-        stm.Type = 2;
-        stm.Charset = charset;
-        stm.Open();
-        stm.LoadFromFile(path);
-        var content = stm.ReadText(-1);
-        stm.Close();
+        // Read via FSO (encoding parameter is ignored; system default is used)
+        var ForReading = 1, TristateUseDefault = -2;
+        var ts = fso.OpenTextFile(path, ForReading, false, TristateUseDefault);
+        var content = ts.ReadAll();
+        ts.Close();
         return content;
       }
 
       function writeFile(path, content, charset) {
-        if (charset === undefined) charset = "_autodetect_all";
-        var stm = new ActiveXObject("ADODB.Stream");
-        stm.Type = 2;
-        stm.Charset = charset;
-        stm.Open();
-        stm.WriteText(content);
-        stm.SaveToFile(path, 2);
-        stm.Close();
+        // Write via FSO (text mode; no explicit encoding handling)
+        var overwrite = true, asUnicode = false;
+        var ts = fso.CreateTextFile(path, overwrite, asUnicode);
+        ts.Write(String(content));
+        ts.Close();
       }
 
       // ヘルパー関数
@@ -267,6 +276,8 @@
 
       window.onload = function () {
         loadConfig();
+        // 初回にツール読み込みログを表示
+        flushToolLoadLogs();
         polling = true;
         pollLoop();
       };
@@ -278,6 +289,7 @@
     <div class="box">
       <div style="margin-top: 6px">
         <button onclick="location.reload();">Reload tools</button>
+        <button onclick="flushToolLoadLogs();">Show tool logs</button>
       </div>
     </div>
     <div class="box">

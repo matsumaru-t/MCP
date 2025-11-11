@@ -3,6 +3,7 @@
   if (typeof window === "undefined") return;
   if (!window.methods) window.methods = {};
   if (!window.methodRegistry) window.methodRegistry = {};
+  if (!window.__toolLoadLogs) window.__toolLoadLogs = [];
 
   // registerMethod(name, fn, meta?)
   // meta: { description?: string, params?: string|object, returns?: string, examples?: string[] }
@@ -10,6 +11,9 @@
     window.registerMethod = function (name, fn, meta) {
       window.methods[name] = fn;
       window.methodRegistry[name] = meta || {};
+      try {
+        window.__toolLoadLogs.push("registerMethod: " + String(name));
+      } catch (e) {}
     };
   }
 

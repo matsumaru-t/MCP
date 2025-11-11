@@ -82,26 +82,20 @@
         return path;
       }
       function readFile(path, charset) {
-        if (charset === undefined) charset = "_autodetect_all";
-        var stm = new ActiveXObject("ADODB.Stream");
-        stm.Type = 2;
-        stm.Charset = charset;
-        stm.Open();
-        stm.LoadFromFile(path);
-        var content = stm.ReadText(-1);
-        stm.Close();
+        // Read via FSO (encoding parameter is ignored; system default is used)
+        var ForReading = 1, TristateUseDefault = -2;
+        var ts = fso.OpenTextFile(path, ForReading, false, TristateUseDefault);
+        var content = ts.ReadAll();
+        ts.Close();
         return content;
       }
 
       function writeFile(path, content, charset) {
-        if (charset === undefined) charset = "_autodetect_all";
-        var stm = new ActiveXObject("ADODB.Stream");
-        stm.Type = 2;
-        stm.Charset = charset;
-        stm.Open();
-        stm.WriteText(content);
-        stm.SaveToFile(path, 2);
-        stm.Close();
+        // Write via FSO (text mode; no explicit encoding handling)
+        var overwrite = true, asUnicode = false;
+        var ts = fso.CreateTextFile(path, overwrite, asUnicode);
+        ts.Write(String(content));
+        ts.Close();
       }
 
       // 結果表示とクリップボード
@@ -406,7 +400,7 @@
         <input
           type="text"
           id="methodInput"
-          placeholder="例: core/echo / core/sum / core/time / excel/sheets/read / excel/sheets/write / excel/sheets/list / excel/sheets/add"
+          placeholder="例: core/echo / core/sum / core/time / file/read / file/write / file/list / file/stat / file/mkdir / file/delete / excel/sheets/read / excel/sheets/write / excel/sheets/list / excel/sheets/add"
           oninput="onMethodInputChanged();"
         />
       </div>
